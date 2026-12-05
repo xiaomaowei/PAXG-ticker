@@ -6,6 +6,7 @@ idf_component_register(
         "live_fishing_controller.cpp"
         "bag_full_detector.cpp"
         "fishing_web_server.cpp"
+        "fishing_usb_control.cpp"
         "fishing_wifi_settings.cpp"
         "fishing_stop_notification.cpp"
         "mode_navigator.cpp"

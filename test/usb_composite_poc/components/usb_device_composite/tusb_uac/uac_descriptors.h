@@ -42,6 +42,7 @@ enum {
     ITF_NUM_AUDIO_STREAMING_MIC,
 #endif // MIC_CHANNEL_NUM
     ITF_NUM_HID,
+    ITF_NUM_CONTROL_HID,
     ITF_NUM_TOTAL
 };
 #endif

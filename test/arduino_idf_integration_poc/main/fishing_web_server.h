@@ -17,7 +17,8 @@ enum class CommandType : uint8_t {
     Stop,         // Priority Stop: immediate halt & disarm (highest priority)
     Start,        // Deliberate start fishing (safety-gated)
     ArmToggle,    // Deliberate arm/disarm toggle
-    ResetBagFull  // Explicit bag-full latch and pulse reset
+    ResetBagFull, // Explicit bag-full latch and pulse reset
+    Arm           // Absolute arm request over local USB
 };
 
 /**

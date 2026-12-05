@@ -19,7 +19,7 @@ tusb_desc_device_t const desc_device = {
 
     .idVendor           = CONFIG_UAC_TUSB_VID,
     .idProduct          = 0x8002, // Unique Composite UAC+HID PID
-    .bcdDevice          = 0x0100,
+    .bcdDevice          = 0x0101,
 
     .iManufacturer      = 0x01,
     .iProduct           = 0x02,
@@ -40,29 +40,35 @@ static const uint8_t desc_hid_report[] = {
     TUD_HID_REPORT_DESC_KEYBOARD()
 };
 
+// Vendor-defined Feature report, with report ID 1 and 15 payload bytes.
+static const uint8_t desc_control_report[] = {
+    0x06, 0x31, 0xff, 0x09, 0x01, 0xa1, 0x01, 0x85, 0x01,
+    0x15, 0x00, 0x26, 0xff, 0x00, 0x75, 0x08, 0x95, 0x0f,
+    0x09, 0x01, 0xb1, 0x02, 0xc0
+};
+
+extern void fishing_usb_get_report(uint8_t* buffer) __attribute__((weak));
+extern void fishing_usb_set_report(const uint8_t* buffer) __attribute__((weak));
+
 uint8_t const * tud_hid_descriptor_report_cb(uint8_t instance)
 {
-    (void)instance;
-    return desc_hid_report;
+    return instance == 0 ? desc_hid_report : desc_control_report;
 }
 
 uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_t report_type, uint8_t* buffer, uint16_t reqlen)
 {
-    (void)instance;
-    (void)report_id;
-    (void)report_type;
-    (void)buffer;
-    (void)reqlen;
-    return 0;
+    if (instance != 1 || report_id != 1 || report_type != HID_REPORT_TYPE_FEATURE || reqlen < 15)
+        return 0;
+    memset(buffer, 0, 15);
+    if (fishing_usb_get_report) fishing_usb_get_report(buffer);
+    return 15;
 }
 
 void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_t report_type, uint8_t const* buffer, uint16_t bufsize)
 {
-    (void)instance;
-    (void)report_id;
-    (void)report_type;
-    (void)buffer;
-    (void)bufsize;
+    if (instance == 1 && report_id == 1 && report_type == HID_REPORT_TYPE_FEATURE &&
+        bufsize == 15 && fishing_usb_set_report)
+        fishing_usb_set_report(buffer);
 }
 
 //--------------------------------------------------------------------+
@@ -72,6 +78,7 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_
 #define EPNUM_AUDIO_OUT   0x01
 #define EPNUM_AUDIO_FB    0x81
 #define EPNUM_HID         0x82
+#define EPNUM_CONTROL_HID 0x83
 
 uint8_t const desc_configuration[] = {
     // 1. Configuration Descriptor header
@@ -82,6 +89,8 @@ uint8_t const desc_configuration[] = {
 
     // 3. Interface 2: HID Keyboard
     TUD_HID_DESCRIPTOR(ITF_NUM_HID, 6, HID_ITF_PROTOCOL_KEYBOARD, sizeof(desc_hid_report), EPNUM_HID, CFG_TUD_HID_EP_BUFSIZE, 10),
+    TUD_HID_DESCRIPTOR(ITF_NUM_CONTROL_HID, 7, HID_ITF_PROTOCOL_NONE,
+                       sizeof(desc_control_report), EPNUM_CONTROL_HID, CFG_TUD_HID_EP_BUFSIZE, 10),
 };
 
 uint8_t const *tud_descriptor_configuration_cb(uint8_t index)
@@ -101,6 +110,7 @@ char const *string_desc_arr [] = {
     "usb uac",                             // 4: UAC control Interface
     "speaker",                             // 5: Speaker Interface
     "keyboard",                            // 6: HID Keyboard Interface
+    "fishing control",                     // 7: Vendor HID Interface
 };
 
 static uint16_t _desc_str[32];

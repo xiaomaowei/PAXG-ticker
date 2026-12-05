@@ -25,6 +25,24 @@ PAXG-ticker is an ESP32-S3 firmware project for the LILYGO T-Display S3. The dev
 > Remove-Item Env:PAXG_OTA_TOKEN
 > ```
 
+### Windows USB 釣魚控制
+
+手機可透過釣魚電腦查狀態、準備釣魚、開始釣魚、停止釣魚。Windows 程式在背景把命令透過 USB 送給 ESP32，操作時不用切離《魔獸世界》。請先更新支援 USB 控制的韌體，並使用原本的 USB 資料線。
+
+在 Windows PowerShell 從 repo 根目錄執行：
+
+```powershell
+python -m pip install hidapi
+python scripts/fishing_usb_bridge.py --bind 10.22.1.83
+```
+
+範例中的 10.22.1.83 請換成釣魚電腦的區網 IPv4。用手機開啟 PowerShell 顯示的網址。手機需能連到釣魚電腦。啟動後把視窗最小化即可，關閉視窗會結束服務。若 Windows 防火牆詢問，僅允許受信任的私人網路。外出時透過自己的 VPN 連到電腦，避免把 HTTP 連接埠轉發到公網。
+
+清出背包空間後，按「清除背包已滿」解除鎖定。要繼續釣魚，請再按「準備釣魚」和「開始釣魚」。
+
+先按「查詢狀態」確認 USB 通路，再把焦點留在遊戲內，用手機操作。命令逾時時先查狀態，避免重送。USB 控制可在 ESP32 的 Wi-Fi 無法連線時使用。
+
+
 ## Features
 
 - **Dedicated Real Fishing Display with Local IP**:

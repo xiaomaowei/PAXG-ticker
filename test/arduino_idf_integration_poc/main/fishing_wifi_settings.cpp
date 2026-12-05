@@ -95,15 +95,42 @@ static const char WIFI_HTML[] =
 "<div class=\"footer\">Strict Fail-Closed | Dedicated Flash NVS | Setup AP HID Command Lockout</div>\n"
 "</div>\n"
 "<script>\n"
-"let pollTimer=null;\n"
+"let pendingConnection=null;\n"
+"const btn=document.getElementById('btn-apply');\n"
+"function enableApply(){\n"
+"btn.disabled=false;\n"
+"btn.innerText='APPLY & TEST CONNECTION';\n"
+"}\n"
+"function finishConnection(result){\n"
+"pendingConnection=null;\n"
+"enableApply();\n"
+"if(!result){\n"
+"showMsg('Connection could not be confirmed. Check the IP on the device screen.',true);\n"
+"return;\n"
+"}\n"
+"if(result.last_error){\n"
+"showMsg('Wi-Fi connection failed ('+result.last_error+').',true);\n"
+"return;\n"
+"}\n"
+"showMsg('Connected to '+result.ssid+'. Open the new device IP: ',false);\n"
+"const link=document.createElement('a');\n"
+"link.href='http://'+result.ip+'/';\n"
+"link.textContent=link.href;\n"
+"document.getElementById('msg-box').appendChild(link);\n"
+"}\n"
 "function showMsg(text,isErr){\n"
 "const b=document.getElementById('msg-box');\n"
 "b.className='alert-box '+(isErr?'alert-err':'alert-ok');\n"
-"b.innerHTML=text;\n"
+"b.textContent=text;\n"
 "b.style.display='block';\n"
 "}\n"
-"function fetchStatus(){\n"
-"fetch('/api/wifi/status').then(r=>r.json()).then(d=>{\n"
+"async function fetchStatus(){\n"
+"const connection=pendingConnection;\n"
+"let delay=2000;\n"
+"try{\n"
+"const response=await fetch('/api/wifi/status',{signal:AbortSignal.timeout(5000)});\n"
+"if(!response.ok)throw Error(response.status);\n"
+"const d=await response.json();\n"
 "const b=document.getElementById('status-badge');\n"
 "const curSsid=document.getElementById('cur-ssid');\n"
 "const curIp=document.getElementById('cur-ip');\n"
@@ -125,58 +152,49 @@ static const char WIFI_HTML[] =
 "}else{\n"
 "b.className='badge badge-fail';b.innerText=d.state||'DISCONNECTED';\n"
 "}\n"
-"}).catch(()=>{});\n"
+"if(connection&&connection===pendingConnection){\n"
+"if(d.last_error&&d.state!=='CONNECTING_NEW')finishConnection(d);\n"
+"else if(d.state==='CONNECTED'&&d.ssid===connection.ssid)finishConnection(d);\n"
 "}\n"
-"function applyWifi(e){\n"
+"}catch(_){\n"
+"delay=5000;\n"
+"const badge=document.getElementById('status-badge');\n"
+"badge.className='badge badge-fail';\n"
+"badge.innerText='STATUS UNAVAILABLE';\n"
+"}finally{\n"
+"if(pendingConnection&&performance.now()>=pendingConnection.deadline)finishConnection(null);\n"
+"setTimeout(fetchStatus,delay);\n"
+"}\n"
+"}\n"
+"async function applyWifi(e){\n"
 "e.preventDefault();\n"
 "const ssid=document.getElementById('ssid').value.trim();\n"
 "const password=document.getElementById('password').value;\n"
 "const pin=document.getElementById('pin').value.trim();\n"
 "if(!ssid){alert('SSID is required');return;}\n"
 "if(!pin){alert('Device PIN is required');return;}\n"
-"const btn=document.getElementById('btn-apply');\n"
-"btn.disabled=true;btn.innerText='CONNECTING IN BACKGROUND...';\n"
-"showMsg('Applying new Wi-Fi credentials... Testing connection in background while keeping Setup AP reachable.',false);\n"
-"fetch('/api/wifi/apply',{\n"
+"btn.disabled=true;\n"
+"btn.innerText='CONNECTING IN BACKGROUND...';\n"
+"showMsg('Applying new Wi-Fi credentials...',false);\n"
+"try{\n"
+"const response=await fetch('/api/wifi/apply',{\n"
 "method:'POST',\n"
-"headers:{\n"
-"'Content-Type':'application/json',\n"
-"'X-Requested-With':'XMLHttpRequest',\n"
-"'X-Setup-Auth':pin\n"
-"},\n"
-"body:JSON.stringify({ssid:ssid,password:password,pin:pin})\n"
-"}).then(r=>r.json()).then(res=>{\n"
-"if(!res.success){\n"
-"btn.disabled=false;btn.innerText='APPLY & TEST CONNECTION';\n"
-"showMsg('Apply Rejected: '+(res.reason||'Unknown error'),true);\n"
-"}else{\n"
-"let pollCount=0;\n"
-"if(pollTimer)clearInterval(pollTimer);\n"
-"pollTimer=setInterval(()=>{\n"
-"fetch('/api/wifi/status').then(r=>r.json()).then(d=>{\n"
-"pollCount++;\n"
-"if(d.state==='CONNECTED'&&d.ssid===ssid){\n"
-"clearInterval(pollTimer);\n"
-"btn.disabled=false;btn.innerText='APPLY & TEST CONNECTION';\n"
-"showMsg('SUCCESS: Connected to <b>'+d.ssid+'</b>!<br>New Device IP: <b>'+d.ip+'</b><br>Please reconnect your device to <b>'+d.ssid+'</b> and navigate to: <a href=\"http://'+d.ip+'/\" style=\"color:#fff;font-weight:bold\">http://'+d.ip+'/</a>',false);\n"
-"fetchStatus();\n"
-"}else if(d.state==='SETUP_AP'||d.last_error){\n"
-"if(pollCount>5||d.last_error){\n"
-"clearInterval(pollTimer);\n"
-"btn.disabled=false;btn.innerText='APPLY & TEST CONNECTION';\n"
-"showMsg('Connection to \"'+ssid+'\" failed ('+(d.last_error||'timeout')+'). Reverted to last working configuration. Setup AP remains active.',true);\n"
-"fetchStatus();\n"
-"}\n"
-"}\n"
-"}).catch(()=>{});\n"
-"},1500);\n"
-"}\n"
-"}).catch(err=>{\n"
-"btn.disabled=false;btn.innerText='APPLY & TEST CONNECTION';\n"
-"showMsg('Request error: '+err,true);\n"
+"signal:AbortSignal.timeout(5000),\n"
+"headers:{'Content-Type':'application/json','X-Requested-With':'XMLHttpRequest','X-Setup-Auth':pin},\n"
+"body:JSON.stringify({ssid,password,pin})\n"
 "});\n"
+"const res=await response.json();\n"
+"if(!response.ok||!res.success){\n"
+"showMsg('Apply Rejected: '+(res.reason||response.status),true);\n"
+"enableApply();\n"
+"return;\n"
 "}\n"
-"setInterval(fetchStatus,2000);\n"
+"pendingConnection={ssid,deadline:performance.now()+35000};\n"
+"}catch(err){\n"
+"showMsg('Request error: '+err,true);\n"
+"enableApply();\n"
+"}\n"
+"}\n"
 "fetchStatus();\n"
 "</script>\n"
 "</body>\n"
@@ -555,7 +573,9 @@ void WifiSettingsManager::init(const char* fallbackSsid, const char* fallbackPas
     char nvsSsid[33] = {0};
     char nvsPass[65] = {0};
     if (nvs_->loadCredentials(nvsSsid, sizeof(nvsSsid), nvsPass, sizeof(nvsPass))) {
-        enterConnectingSta(nvsSsid, nvsPass, now, false);
+        std::strncpy(lastWorkingSsid_, nvsSsid, sizeof(lastWorkingSsid_) - 1);
+        std::strncpy(lastWorkingPass_, nvsPass, sizeof(lastWorkingPass_) - 1);
+        enterConnectingSta(lastWorkingSsid_, lastWorkingPass_, now, false);
     } else if (fallbackSsid_[0] != '\0') {
         // Fall back to compiled credentials
         enterConnectingSta(fallbackSsid_, fallbackPass_, now, false);
@@ -627,15 +647,12 @@ void WifiSettingsManager::update(uint32_t nowMs) {
                     isNewApply_ = false;
 
                     // Disable Setup AP once new STA confirmed
-                    if (status_.isSetupAp) {
-                        driver_->stopAp();
-                        status_.isSetupAp = false;
-                        status_.setupRemainingSec = 0;
-                        driver_->setMode(1); // WIFI_STA only
-                    }
-                } else {
-                    // Update last working baseline
-                    std::strncpy(lastWorkingSsid_, status_.currentSsid, sizeof(lastWorkingSsid_) - 1);
+                }
+                if (status_.isSetupAp) {
+                    driver_->stopAp();
+                    status_.isSetupAp = false;
+                    status_.setupRemainingSec = 0;
+                    driver_->setMode(1); // WIFI_STA only
                 }
             } else if (nowMs >= stateDeadlineMs_) {
                 // Connection attempt timed out

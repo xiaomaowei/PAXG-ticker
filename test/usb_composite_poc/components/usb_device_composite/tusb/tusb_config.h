@@ -60,7 +60,7 @@ extern "C" {
 // Audio Class is configured via tusb_config_uac.h (CFG_TUD_AUDIO 1)
 
 // Enable HID Class Driver
-#define CFG_TUD_HID               1
+#define CFG_TUD_HID               2
 #define CFG_TUD_HID_EP_BUFSIZE    16
 
 #ifdef __cplusplus

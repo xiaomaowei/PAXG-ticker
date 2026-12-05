@@ -165,17 +165,21 @@ R"AUDIO(
   }
   async function request(query) {
     const response = await fetch('/api/audio' + (query ? '?' + query : ''),
-      query ? {method:'POST', headers:{'X-Requested-With':'XMLHttpRequest'}} : {});
+      {method:query ? 'POST' : 'GET', signal:AbortSignal.timeout(5000),
+       headers:query ? {'X-Requested-With':'XMLHttpRequest'} : {}});
     if (!response.ok) throw Error(await response.text());
     return response.json();
   }
+  let nextAudioPoll = 0;
   async function poll() {
-    if (!$('settings').open || saving || polling) return;
+    if (!$('settings').open || saving || polling || performance.now() < nextAudioPoll) return;
     polling = true;
     try {
       const result = await request();
+      nextAudioPoll = 0;
       if (!saving) update(result, !initialized);
     } catch (_) {
+      nextAudioPoll = performance.now() + 5000;
       $('metrics').textContent = 'Audio telemetry unavailable';
     } finally { polling = false; }
   }
@@ -198,8 +202,13 @@ R"AUDIO(
 )AUDIO"
 
 "<script>\n"
+"let statusPending=false;\n"
+"let nextStatusPoll=0;\n"
 "function update(){\n"
-"fetch('/api/status').then(r=>r.json()).then(d=>{\n"
+"if(statusPending||performance.now()<nextStatusPoll)return;\n"
+"statusPending=true;\n"
+"fetch('/api/status',{signal:AbortSignal.timeout(5000)}).then(r=>{if(!r.ok)throw Error(r.status);return r.json();}).then(d=>{\n"
+"nextStatusPoll=0;\n"
 "document.getElementById('dev-ip').innerText=d.ip||'Online';\n"
 "const b=document.getElementById('arm-badge');\n"
 "const btnArm=document.getElementById('btn-arm-toggle');\n"
@@ -224,11 +233,14 @@ R"AUDIO(
 "}else{\n"
 "alert.style.display='none';\n"
 "}\n"
-"}).catch(()=>{});\n"
+"}).catch(()=>{\n"
+"nextStatusPoll=performance.now()+5000;\n"
+"document.getElementById('dev-ip').innerText='Status unavailable';\n"
+"}).finally(()=>{statusPending=false;});\n"
 "}\n"
-"setInterval(update,500);update();\n"
+"setInterval(update,1000);update();\n"
 "function apiPost(u){\n"
-"fetch(u,{method:'POST'}).then(r=>r.json()).then(d=>{\n"
+"fetch(u,{signal:AbortSignal.timeout(5000),method:'POST'}).then(r=>r.json()).then(d=>{\n"
 "if(!d.success&&d.reason){\n"
 "alert('Action Rejected: '+d.reason);\n"
 "}\n"
@@ -415,9 +427,11 @@ void processPendingCommands(paxg::fishing::LiveFishingController* controller,
                 }
                 break;
             }
+            case CommandType::Arm:
             case CommandType::ArmToggle: {
-                bool armed = controller->requestArmToggle();
-                outcome.success = true;
+                const bool toggle = cmd.type == CommandType::ArmToggle;
+                const bool armed = (!toggle && controller->isArmed()) || controller->requestArmToggle();
+                outcome.success = toggle || armed;
                 outcome.armed = armed;
                 outcome.state = controller->getState();
                 outcome.stopReason = controller->getLastStopReason();
@@ -665,10 +679,9 @@ static esp_err_t post_wifi_apply_handler(httpd_req_t *req) {
         int ret = httpd_req_recv(req, bodyBuf + totalReceived, req->content_len - totalReceived);
         if (ret <= 0) {
             if (ret == HTTPD_SOCK_ERR_TIMEOUT) {
-                continue;
+                httpd_resp_send_408(req);
             }
-            httpd_resp_set_status(req, "500 Server Error");
-            return httpd_resp_send(req, "{\"success\":false,\"reason\":\"READ_FAILED\"}", HTTPD_RESP_USE_STRLEN);
+            return ESP_FAIL;
         }
         totalReceived += ret;
     }
@@ -898,6 +911,7 @@ bool startFishingWebServer(paxg::fishing::LiveFishingController* controller,
     config.core_id = 0;       // Core 0 pinned: eliminates thread contention with Core 1
     config.stack_size = 8192;
     config.max_uri_handlers = 12;
+    config.lru_purge_enable = true;
 
     esp_err_t ret = httpd_start(&s_httpdHandle, &config);
     if (ret != ESP_OK) {

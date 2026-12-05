@@ -17,6 +17,8 @@
 #include "live_fishing_controller.h"
 #include "bag_full_detector.h"
 #include "fishing_web_server.h"
+
+void serviceFishingUsb(uint32_t now);
 #include "fishing_wifi_settings.h"
 #include "paxg_async_quote.h"
 #include "mode_navigator.h"
@@ -1000,6 +1002,8 @@ void loop() {
     // 6. Publish synchronized status snapshot for web readers
     paxg::web::publishStatusSnapshot(&g_fishing_controller, &g_bag_full_detector, &g_uac_audio_bridge,
                                      WiFi.isConnected() ? WiFi.localIP().toString().c_str() : nullptr);
+
+    serviceFishingUsb(now);
 
     // 7. Manage Fishing Web Server lifecycle (active for both STA and Setup AP)
     if (!s_webServerStarted) {
